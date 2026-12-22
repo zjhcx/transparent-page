@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: dark;
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg-strong: rgba(255, 255, 255, 0.14);
+  --glass-border: rgba(255, 255, 255, 0.22);
+  --glass-highlight: rgba(255, 255, 255, 0.42);
+  --text-primary: rgba(255, 255, 255, 0.96);
+  --text-secondary: rgba(255, 255, 255, 0.72);
+  --text-muted: rgba(255, 255, 255, 0.5);
+  --accent-blue: #3291ff;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100svh;
+    margin: 0;
+    padding: 0;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI",
+      system-ui, sans-serif;
+    background: #06090f;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Soft translucent ambient aura behind the glass stage */
+.ambient-backdrop {
+  background:
+    radial-gradient(ellipse 80% 60% at 18% 20%, rgba(120, 195, 255, 0.28), transparent 62%),
+    radial-gradient(ellipse 70% 58% at 84% 18%, rgba(168, 224, 240, 0.22), transparent 60%),
+    radial-gradient(ellipse 75% 65% at 50% 88%, rgba(84, 146, 224, 0.24), transparent 65%),
+    linear-gradient(160deg, #07101d 0%, #0b1628 45%, #07111f 100%);
+}
+
+.ambient-backdrop-light {
+  background:
+    radial-gradient(ellipse 75% 60% at 16% 18%, rgba(165, 216, 255, 0.72), transparent 62%),
+    radial-gradient(ellipse 70% 58% at 86% 22%, rgba(206, 242, 232, 0.65), transparent 60%),
+    radial-gradient(ellipse 80% 65% at 50% 85%, rgba(196, 218, 255, 0.7), transparent 65%),
+    linear-gradient(160deg, #eaf3ff 0%, #f4f9fc 48%, #e4effa 100%);
+}
+
+/* Crisp frosted translucent surface for chrome & overlays */
+.crystal-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 55%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  backdrop-filter: blur(28px) saturate(1.55);
+  -webkit-backdrop-filter: blur(28px) saturate(1.55);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+.crystal-panel-light {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(255, 255, 255, 0.36) 55%,
+    rgba(255, 255, 255, 0.48) 100%
+  );
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.4),
+    0 20px 52px rgba(15, 38, 72, 0.12);
+}
+
+/* Smooth glass specular sweep on hover */
+.glass-specular {
+  position: relative;
+  overflow: hidden;
+}
+
+.glass-specular::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    120deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.18) 48%,
+    transparent 76%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-specular:hover::before {
+  transform: translateX(120%);
+}
+
+/* Custom hairline scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+
+/* Keyframes for subtle floating ambient orbs */
+@keyframes floatSlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24px, -18px, 0) scale(1.06);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 14s ease-in-out infinite;
+}
+
+.animate-float-slower {
+  animation: floatSlow 20s ease-in-out infinite reverse;
+}
