@@ -424,19 +424,14 @@ export default function App() {
 
       const s = animScaleRef.current
 
-      // Apply transform directly to the DOM frame for zero-jank 60fps
-      // By default (keepAspect=false), only the Y axis scales so video width never changes.
-      if (stageRef.current) {
-        const clampedHeightVh = clamp(45 * s, 24, 84)
-        stageRef.current.style.height = `${clampedHeightVh}svh`
-        const videoEl = videoRef.current
-        if (videoEl) {
-          const delta = Math.max(0, s - 1)
-          if (keepAspect) {
-            videoEl.style.transform = `scale(${clamp(1 + delta * 0.65, 1, 1.32)})`
-          } else {
-            videoEl.style.transform = 'scaleX(1)'
-          }
+      // Directly stretch the video vertically via GPU-composited transform (scaleY)
+      // Keeps the glass stage height steady (no dock jitter) and strictly locks video width.
+      const videoEl = videoRef.current
+      if (videoEl) {
+        if (keepAspect) {
+          videoEl.style.transform = `scale(${s})`
+        } else {
+          videoEl.style.transform = `scaleY(${s})`
         }
       }
 
@@ -840,7 +835,7 @@ export default function App() {
                 setErrorMessage('视频无法加载，请检查格式、网络或跨域权限。')
               }
             }}
-            className={`h-full w-full cursor-ns-resize select-none will-change-transform ${
+            className={`h-full w-full origin-center cursor-ns-resize select-none will-change-transform ${
               keepAspect ? 'object-cover' : 'object-fill'
             }`}
           />
