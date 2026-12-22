@@ -89,6 +89,7 @@ export default function App() {
   // Smooth spring animation state kept in refs for 60fps transforms
   const animScaleRef = useRef(1)
   const animVelRef = useRef(0)
+  const phaseRef = useRef(0)
   const dragStateRef = useRef<{
     active: boolean
     startY: number
@@ -127,8 +128,8 @@ export default function App() {
   const [scaleMode, setScaleMode] = useState<ScaleMode>('breath')
   const [baseScaleY, setBaseScaleY] = useState(1)
   const [liveScaleY, setLiveScaleY] = useState(1)
-  const [breathAmp, setBreathAmp] = useState(0.22)
-  const [breathSpeed, setBreathSpeed] = useState(0.85)
+  const [breathAmp, setBreathAmp] = useState(0.06)
+  const [breathPeriod, setBreathPeriod] = useState(5)
   const [keepAspect, setKeepAspect] = useState(true)
   const [glassBlur, setGlassBlur] = useState(26)
   const [frameRadius, setFrameRadius] = useState(28)
@@ -366,57 +367,72 @@ export default function App() {
   useEffect(() => {
     let rafId = 0
     let lastTime = performance.now()
-    let phase = 0
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
       lastTime = now
 
       let targetScale = baseScaleY
+      const period = Math.max(1.5, breathPeriod)
 
       if (!dragStateRef.current?.active && isPlaying) {
         if (scaleMode === 'breath') {
-          phase += dt * breathSpeed * Math.PI * 2
-          const wave = Math.sin(phase) * 0.65 + Math.sin(phase * 0.5 + 1.1) * 0.35
-          targetScale = clamp(baseScaleY + wave * breathAmp, MIN_SCALE, MAX_SCALE)
+          // Pure trigonometric cosine easing: (1 - cos(θ)) / 2
+          // Velocity d/dθ = sin(θ) / 2 approaches 0 at both start/trough and peak.
+          phaseRef.current = (phaseRef.current + (dt * Math.PI * 2) / period) % (Math.PI * 2)
+          const eased = (1 - Math.cos(phaseRef.current)) * 0.5
+          targetScale = clamp(baseScaleY + eased * breathAmp, MIN_SCALE, MAX_SCALE)
         } else if (scaleMode === 'pulse') {
-          phase += dt * breathSpeed * Math.PI * 1.4
+          phaseRef.current = (phaseRef.current + (dt * Math.PI * 2) / period) % (Math.PI * 2)
           let energy = 0
           if (analyserRef.current && freqDataRef.current && audioReactiveReady && !isMuted) {
             analyserRef.current.getByteFrequencyData(freqDataRef.current)
-            // Focus on low-mid frequencies for musical vertical punch
+            // Focus on low-mid frequencies for gentle musical vertical breathing
             const bins = Math.min(28, freqDataRef.current.length)
             let sum = 0
             for (let i = 0; i < bins; i++) sum += freqDataRef.current[i]
             energy = sum / (bins * 255)
           } else {
-            // Smooth fallback harmonic pulse when using demo stream or CORS-locked audio
-            energy = Math.pow((Math.sin(phase) + 1) * 0.5, 2.2) * 0.62
+            // Smooth trigonometric fallback wave when using demo stream or CORS-locked audio
+            energy = (1 - Math.cos(phaseRef.current)) * 0.5
           }
-          targetScale = clamp(baseScaleY + energy * breathAmp * 1.85, MIN_SCALE, MAX_SCALE)
+          targetScale = clamp(baseScaleY + energy * breathAmp * 1.4, MIN_SCALE, MAX_SCALE)
         }
       }
 
-      // Critically damped spring for buttery liquid feel
-      const stiffness = dragStateRef.current?.active ? 190 : scaleMode === 'pulse' ? 140 : 65
-      const damping = dragStateRef.current?.active ? 24 : scaleMode === 'pulse' ? 18 : 14
-      const force = (targetScale - animScaleRef.current) * stiffness
-      animVelRef.current += force * dt
-      animVelRef.current *= Math.exp(-damping * dt)
-      animScaleRef.current = clamp(animScaleRef.current + animVelRef.current * dt, MIN_SCALE, MAX_SCALE)
+      // Critically damped smoothing so transitions and pause/resume stay silky
+      if (scaleMode === 'breath' && isPlaying && !dragStateRef.current?.active) {
+        // Follow the analytical cosine curve smoothly with zero phase lag
+        const alpha = 1 - Math.exp(-dt * 12)
+        animScaleRef.current = clamp(
+          animScaleRef.current + (targetScale - animScaleRef.current) * alpha,
+          MIN_SCALE,
+          MAX_SCALE,
+        )
+        animVelRef.current = 0
+      } else {
+        const stiffness = dragStateRef.current?.active ? 190 : scaleMode === 'pulse' ? 110 : 65
+        const damping = dragStateRef.current?.active ? 24 : scaleMode === 'pulse' ? 18 : 14
+        const force = (targetScale - animScaleRef.current) * stiffness
+        animVelRef.current += force * dt
+        animVelRef.current *= Math.exp(-damping * dt)
+        animScaleRef.current = clamp(animScaleRef.current + animVelRef.current * dt, MIN_SCALE, MAX_SCALE)
+      }
 
       const s = animScaleRef.current
 
       // Apply transform directly to the DOM frame for zero-jank 60fps
+      // Inner video scale is clamped >= 1.00 so edges never clip or show empty borders.
       if (stageRef.current) {
         const clampedHeightVh = clamp(45 * s, 24, 84)
         stageRef.current.style.height = `${clampedHeightVh}svh`
         const videoEl = videoRef.current
         if (videoEl) {
+          const delta = Math.max(0, s - 1)
           if (keepAspect) {
-            videoEl.style.transform = `scale(${clamp(0.92 + (s - 0.55) * 0.16, 0.9, 1.38)})`
+            videoEl.style.transform = `scale(${clamp(1 + delta * 0.65, 1, 1.32)})`
           } else {
-            videoEl.style.transform = `scaleY(${clamp(0.75 + (s - 0.55) * 0.62, 0.58, 1.75)})`
+            videoEl.style.transform = `scaleY(${clamp(1 + delta * 1.05, 1, 1.45)})`
           }
         }
       }
@@ -432,7 +448,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(rafId)
-  }, [audioReactiveReady, baseScaleY, breathAmp, breathSpeed, isMuted, isPlaying, keepAspect, scaleMode])
+  }, [audioReactiveReady, baseScaleY, breathAmp, breathPeriod, isMuted, isPlaying, keepAspect, scaleMode])
 
   // Playback actions
   const togglePlay = useCallback(() => {
@@ -527,10 +543,11 @@ export default function App() {
   }, [toast])
 
   const resetScale = useCallback(() => {
+    phaseRef.current = 0
     setBaseScaleY(1)
-    setBreathAmp(0.22)
-    setBreathSpeed(0.85)
-    toast('已重置纵向缩放至 1.00×')
+    setBreathAmp(0.06)
+    setBreathPeriod(5)
+    toast('已重置纵向缩放至 1.00×（周期 5s）')
   }, [toast])
 
   // Listen to fullscreen & PiP changes
@@ -1095,11 +1112,11 @@ export default function App() {
                 restFrost={0.92}
               />
               <RangeSlider
-                label="动态缩放幅度"
+                label="微幅缩放幅度"
                 value={breathAmp}
                 onChange={setBreathAmp}
-                min={0.04}
-                max={0.55}
+                min={0.01}
+                max={0.2}
                 step={0.01}
                 size="sm"
                 theme={theme}
@@ -1107,12 +1124,12 @@ export default function App() {
                 restFrost={0.92}
               />
               <RangeSlider
-                label="律动频率"
-                value={breathSpeed}
-                onChange={setBreathSpeed}
-                min={0.2}
-                max={2.4}
-                step={0.05}
+                label="缓动周期 (秒)"
+                value={breathPeriod}
+                onChange={setBreathPeriod}
+                min={2}
+                max={12}
+                step={0.5}
                 size="sm"
                 theme={theme}
                 color="#22d3ee"
