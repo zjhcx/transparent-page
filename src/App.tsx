@@ -133,7 +133,7 @@ export default function App() {
   const [liveScaleY, setLiveScaleY] = useState(1)
   const [breathAmp, setBreathAmp] = useState(0.06)
   const [breathPeriod, setBreathPeriod] = useState(5)
-  const [keepAspect, setKeepAspect] = useState(true)
+  const [keepAspect, setKeepAspect] = useState(false)
   const [glassBlur, setGlassBlur] = useState(26)
   const [frameRadius, setFrameRadius] = useState(28)
   const [audioReactiveReady, setAudioReactiveReady] = useState(false)
@@ -425,7 +425,7 @@ export default function App() {
       const s = animScaleRef.current
 
       // Apply transform directly to the DOM frame for zero-jank 60fps
-      // Inner video scale is clamped >= 1.00 so edges never clip or show empty borders.
+      // By default (keepAspect=false), only the Y axis scales so video width never changes.
       if (stageRef.current) {
         const clampedHeightVh = clamp(45 * s, 24, 84)
         stageRef.current.style.height = `${clampedHeightVh}svh`
@@ -435,7 +435,7 @@ export default function App() {
           if (keepAspect) {
             videoEl.style.transform = `scale(${clamp(1 + delta * 0.65, 1, 1.32)})`
           } else {
-            videoEl.style.transform = `scaleY(${clamp(1 + delta * 1.05, 1, 1.45)})`
+            videoEl.style.transform = 'scaleX(1)'
           }
         }
       }
@@ -840,7 +840,9 @@ export default function App() {
                 setErrorMessage('视频无法加载，请检查格式、网络或跨域权限。')
               }
             }}
-            className="h-full w-full cursor-ns-resize object-cover select-none will-change-transform"
+            className={`h-full w-full cursor-ns-resize select-none will-change-transform ${
+              keepAspect ? 'object-cover' : 'object-fill'
+            }`}
           />
 
           {/* Top Edge Glass Resize Handle */}
@@ -1166,8 +1168,8 @@ export default function App() {
               />
               <div className="flex flex-wrap items-center justify-start gap-6 md:justify-end">
                 <Switch
-                  label="保持画面比例"
-                  description="关闭后为纯纵向拉伸"
+                  label="等比联动宽度"
+                  description="关闭时仅上下缩放，宽度不变"
                   checked={keepAspect}
                   onChange={setKeepAspect}
                   size="sm"
