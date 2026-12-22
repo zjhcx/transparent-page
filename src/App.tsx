@@ -33,6 +33,9 @@ import {
 
 import {
   GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
   GlassCard,
   GlassTabs,
 } from '@/components/liquid-glass'
@@ -130,7 +133,7 @@ export default function App() {
   const [liveScaleY, setLiveScaleY] = useState(1)
   const [breathAmp, setBreathAmp] = useState(0.06)
   const [breathPeriod, setBreathPeriod] = useState(5)
-  const [keepAspect, setKeepAspect] = useState(true)
+  const [keepAspect, setKeepAspect] = useState(false)
   const [glassBlur, setGlassBlur] = useState(26)
   const [frameRadius, setFrameRadius] = useState(28)
   const [audioReactiveReady, setAudioReactiveReady] = useState(false)
@@ -422,7 +425,7 @@ export default function App() {
       const s = animScaleRef.current
 
       // Apply transform directly to the DOM frame for zero-jank 60fps
-      // Inner video scale is clamped >= 1.00 so edges never clip or show empty borders.
+      // By default (keepAspect=false), only the Y axis scales so video width never changes.
       if (stageRef.current) {
         const clampedHeightVh = clamp(45 * s, 24, 84)
         stageRef.current.style.height = `${clampedHeightVh}svh`
@@ -432,7 +435,7 @@ export default function App() {
           if (keepAspect) {
             videoEl.style.transform = `scale(${clamp(1 + delta * 0.65, 1, 1.32)})`
           } else {
-            videoEl.style.transform = `scaleY(${clamp(1 + delta * 1.05, 1, 1.45)})`
+            videoEl.style.transform = 'scaleX(1)'
           }
         }
       }
@@ -837,7 +840,9 @@ export default function App() {
                 setErrorMessage('视频无法加载，请检查格式、网络或跨域权限。')
               }
             }}
-            className="h-full w-full cursor-ns-resize object-cover select-none will-change-transform"
+            className={`h-full w-full cursor-ns-resize select-none will-change-transform ${
+              keepAspect ? 'object-cover' : 'object-fill'
+            }`}
           />
 
           {/* Top Edge Glass Resize Handle */}
@@ -897,23 +902,24 @@ export default function App() {
 
           {/* Quick Reset & Demo Switcher Pill */}
           <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5">
-            {sourceKind !== 'demo' && (
-              <button
-                type="button"
-                onClick={loadDemoStream}
-                className="cursor-pointer rounded-full border border-white/25 bg-black/28 px-3 py-1 text-[11px] font-medium text-white/90 backdrop-blur-xl transition hover:bg-black/45"
-              >
-                返回演示流
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={resetScale}
-              title="重置缩放 (R)"
-              className="cursor-pointer rounded-full border border-white/25 bg-black/28 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-xl transition hover:bg-black/45"
+            <GlassButtonGroup
+              aria-label="画面快捷操作"
+              size="sm"
+              material="clear"
+              tint={0.32}
             >
-              重置
-            </button>
+              {sourceKind !== 'demo' && (
+                <>
+                  <GlassButtonGroupItem onClick={loadDemoStream}>
+                    返回演示流
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupSeparator />
+                </>
+              )}
+              <GlassButtonGroupItem onClick={resetScale} title="重置缩放 (R)">
+                重置
+              </GlassButtonGroupItem>
+            </GlassButtonGroup>
           </div>
 
           {/* Buffering Indicator */}
@@ -995,98 +1001,96 @@ export default function App() {
             />
 
             {/* Center: Playback Transport */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
+            <GlassButtonGroup
+              aria-label="播放控制"
+              size="md"
+              material="clear"
+              tint={isDark ? 0.22 : 0.72}
+            >
+              <GlassButtonGroupItem
                 aria-label="后退 5 秒"
                 disabled={sourceKind === 'demo'}
                 onClick={() => seekBy(-5)}
-                className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-35 ${
-                  isDark ? 'hover:bg-white/14' : 'hover:bg-slate-900/10'
-                }`}
+                title="后退 5 秒 (←)"
               >
                 <RotateCcw className="size-4" />
-              </button>
-              <GlassButton
-                size="md"
-                tint={isDark ? 0.25 : 0.72}
+              </GlassButtonGroupItem>
+              <GlassButtonGroupSeparator />
+              <GlassButtonGroupItem
                 aria-label={isPlaying ? '暂停' : '播放'}
                 onClick={togglePlay}
-                className="!h-10 !w-10 !px-0"
+                title="播放/暂停 (Space)"
+                className="min-w-[44px]"
               >
                 {isPlaying ? <Pause className="size-4" /> : <Play className="size-4 translate-x-0.5" />}
-              </GlassButton>
-              <button
-                type="button"
+              </GlassButtonGroupItem>
+              <GlassButtonGroupSeparator />
+              <GlassButtonGroupItem
                 aria-label="前进 5 秒"
                 disabled={sourceKind === 'demo'}
                 onClick={() => seekBy(5)}
-                className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-35 ${
-                  isDark ? 'hover:bg-white/14' : 'hover:bg-slate-900/10'
-                }`}
+                title="前进 5 秒 (→)"
               >
                 <RotateCw className="size-4" />
-              </button>
-            </div>
+              </GlassButtonGroupItem>
+            </GlassButtonGroup>
 
-            {/* Right: Volume, Speed, PiP, Fullscreen */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label={isMuted ? '取消静音' : '静音'}
-                onClick={toggleMute}
-                className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition ${
-                  isDark ? 'hover:bg-white/14' : 'hover:bg-slate-900/10'
-                }`}
+            {/* Right: Volume RangeSlider, Speed, PiP, Fullscreen */}
+            <div className="flex items-center gap-2.5">
+              <div className="hidden w-24 sm:block">
+                <RangeSlider
+                  label=""
+                  showValue={false}
+                  value={isMuted ? 0 : volume}
+                  onChange={handleVolumeChange}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  size="sm"
+                  theme={theme}
+                  color="#3291FF"
+                  restFrost={0.95}
+                />
+              </div>
+              <GlassButtonGroup
+                aria-label="辅助控制"
+                size="sm"
+                material="clear"
+                tint={isDark ? 0.22 : 0.72}
               >
-                {isMuted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-              </button>
-              <input
-                type="range"
-                aria-label="音量"
-                min={0}
-                max={1}
-                step={0.02}
-                value={isMuted ? 0 : volume}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                className="hidden h-1 w-16 cursor-pointer accent-sky-400 sm:block"
-              />
-              <button
-                type="button"
-                onClick={cycleSpeed}
-                title="切换倍速"
-                className={`h-8 cursor-pointer rounded-full px-2.5 font-mono text-xs font-medium transition ${
-                  isDark ? 'bg-white/10 hover:bg-white/18' : 'bg-slate-900/8 hover:bg-slate-900/14'
-                }`}
-              >
-                {playbackRate}×
-              </button>
-              <button
-                type="button"
-                onClick={togglePip}
-                title="画中画"
-                aria-label="画中画"
-                className={`hidden h-8 w-8 cursor-pointer items-center justify-center rounded-full transition sm:flex ${
-                  isPip
-                    ? 'bg-sky-400/30 text-sky-200'
-                    : isDark
-                      ? 'hover:bg-white/14'
-                      : 'hover:bg-slate-900/10'
-                }`}
-              >
-                <PictureInPicture2 className="size-4" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                title="全屏 (F)"
-                aria-label="全屏"
-                className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition ${
-                  isDark ? 'hover:bg-white/14' : 'hover:bg-slate-900/10'
-                }`}
-              >
-                {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-              </button>
+                <GlassButtonGroupItem
+                  aria-label={isMuted ? '取消静音' : '静音'}
+                  onClick={toggleMute}
+                  title="静音 (M)"
+                >
+                  {isMuted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+                </GlassButtonGroupItem>
+                <GlassButtonGroupSeparator />
+                <GlassButtonGroupItem
+                  onClick={cycleSpeed}
+                  title="切换倍速"
+                  className="font-mono text-xs tabular-nums"
+                >
+                  {playbackRate}×
+                </GlassButtonGroupItem>
+                <GlassButtonGroupSeparator className="hidden sm:block" />
+                <GlassButtonGroupItem
+                  onClick={togglePip}
+                  title="画中画"
+                  aria-label="画中画"
+                  className={`hidden sm:inline-flex ${isPip ? 'text-sky-400' : ''}`}
+                >
+                  <PictureInPicture2 className="size-4" />
+                </GlassButtonGroupItem>
+                <GlassButtonGroupSeparator />
+                <GlassButtonGroupItem
+                  onClick={toggleFullscreen}
+                  title="全屏 (F)"
+                  aria-label="全屏"
+                >
+                  {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                </GlassButtonGroupItem>
+              </GlassButtonGroup>
             </div>
           </div>
         </GlassCard>
@@ -1164,8 +1168,8 @@ export default function App() {
               />
               <div className="flex flex-wrap items-center justify-start gap-6 md:justify-end">
                 <Switch
-                  label="保持画面比例"
-                  description="关闭后为纯纵向拉伸"
+                  label="等比联动宽度"
+                  description="关闭时仅上下缩放，宽度不变"
                   checked={keepAspect}
                   onChange={setKeepAspect}
                   size="sm"
@@ -1209,14 +1213,15 @@ export default function App() {
                 <Link2 className="size-4 text-sky-400" />
                 <h2 className="text-base font-semibold">播放任意视频链接</h2>
               </div>
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                tint={isDark ? 0.18 : 0.6}
                 aria-label="关闭"
                 onClick={() => setShowUrlModal(false)}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full hover:bg-white/15"
+                className="!w-8 !px-0"
               >
                 <X className="size-4" />
-              </button>
+              </GlassButton>
             </div>
             <p className={`mb-4 text-xs leading-relaxed ${isDark ? 'text-white/65' : 'text-slate-600'}`}>
               支持直链 MP4 / WebM / MOV / OGG 及 HLS 直播流（.m3u8）。也可直接拖拽本地视频文件到页面任意位置播放。
@@ -1246,21 +1251,18 @@ export default function App() {
               </p>
               <div className="flex flex-wrap gap-2">
                 {SAMPLE_STREAMS.map((sample) => (
-                  <button
+                  <GlassButton
                     key={sample.url}
-                    type="button"
+                    size="sm"
+                    tint={isDark ? 0.16 : 0.68}
                     onClick={() => {
                       setUrlDraft(sample.url)
                       loadRemoteUrl(sample.url)
                     }}
-                    className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs transition ${
-                      isDark
-                        ? 'border-white/18 bg-white/8 hover:bg-white/16'
-                        : 'border-slate-900/10 bg-white/70 hover:bg-white'
-                    }`}
+                    className="!font-medium"
                   >
                     {sample.label}
-                  </button>
+                  </GlassButton>
                 ))}
               </div>
             </div>
