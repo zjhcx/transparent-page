@@ -50,8 +50,8 @@ type SourceKind = 'demo' | 'file' | 'url'
 type ThemeMode = 'dark' | 'light'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
-const MIN_SCALE = 0.55
-const MAX_SCALE = 2.4
+const MIN_SCALE = 0.25
+const MAX_SCALE = 4
 
 const SCALE_MODE_OPTIONS = [
   { value: 'manual' as const, label: '自由缩放', icon: <MoveVertical className="size-3.5" /> },
@@ -376,7 +376,7 @@ export default function App() {
       lastTime = now
 
       let targetScale = baseScaleY
-      const period = Math.max(1.5, breathPeriod)
+      const period = Math.max(0.5, breathPeriod)
 
       if (!dragStateRef.current?.active && isPlaying) {
         if (scaleMode === 'breath') {
@@ -872,9 +872,10 @@ export default function App() {
       <main className="relative z-20 mx-auto flex w-full max-w-6xl flex-col items-center gap-3 px-4 pb-2 sm:px-6">
         {/* Floating Translucent Transport Dock */}
         <GlassCard
-          blur={Math.min(20, Math.round(glassBlur * 0.45))}
-          tint={isDark ? 0.34 : 0.78}
-          style={{ borderRadius: `${frameRadius}px` }}
+          live
+          blur={glassBlur}
+          tint={isDark ? 0.22 : 0.52}
+          style={{ ...glassStyle, borderRadius: `${frameRadius}px` }}
           className="relative z-20 w-full px-4 py-2.5 sm:px-5"
         >
           {/* Progress Bar */}
@@ -1025,9 +1026,10 @@ export default function App() {
         {/* Collapsible Optical & Dynamic Vertical Scaling Control Panel */}
         {showPanel && (
           <GlassCard
-            blur={Math.min(18, Math.round(glassBlur * 0.4))}
-            tint={isDark ? 0.3 : 0.78}
-            style={{ borderRadius: `${frameRadius}px` }}
+            live
+            blur={glassBlur}
+            tint={isDark ? 0.2 : 0.48}
+            style={{ ...glassStyle, borderRadius: `${frameRadius}px` }}
             className="relative z-10 w-full p-4"
           >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -1044,11 +1046,11 @@ export default function App() {
                 restFrost={0.92}
               />
               <RangeSlider
-                label="微幅缩放幅度"
+                label="动态缩放幅度"
                 value={breathAmp}
                 onChange={setBreathAmp}
                 min={0.01}
-                max={0.2}
+                max={1.5}
                 step={0.01}
                 size="sm"
                 theme={theme}
@@ -1059,8 +1061,8 @@ export default function App() {
                 label="缓动周期 (秒)"
                 value={breathPeriod}
                 onChange={setBreathPeriod}
-                min={2}
-                max={12}
+                min={0.5}
+                max={20}
                 step={0.5}
                 size="sm"
                 theme={theme}
@@ -1071,11 +1073,11 @@ export default function App() {
 
             <div className="mt-4 grid grid-cols-1 items-center gap-4 md:grid-cols-3">
               <RangeSlider
-                label="玻璃通透模糊 (px)"
+                label="玻璃实时模糊 (px)"
                 value={glassBlur}
                 onChange={setGlassBlur}
                 min={0}
-                max={40}
+                max={64}
                 step={1}
                 size="sm"
                 theme={theme}
