@@ -104,7 +104,7 @@ export default function App() {
 
   // Theme & UI state
   const [theme, setTheme] = useState<ThemeMode>('dark')
-  const [showPanel, setShowPanel] = useState(true)
+  const [showPanel, setShowPanel] = useState(false)
   const [showUrlModal, setShowUrlModal] = useState(false)
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -688,7 +688,7 @@ export default function App() {
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`relative flex min-h-[100svh] w-full flex-col overflow-x-hidden transition-colors duration-500 ${
+      className={`relative flex h-[100svh] w-full flex-col overflow-hidden transition-colors duration-500 ${
         isDark ? 'ambient-backdrop text-white' : 'ambient-backdrop-light text-slate-900'
       }`}
     >
@@ -705,21 +705,52 @@ export default function App() {
         }}
       />
 
-      {/* Ambient drifting translucent orbs so glass refraction always feels alive */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      {/* Fullscreen Video Background Layer */}
+      <div
+        ref={stageRef}
+        onWheel={onStageWheel}
+        onPointerDown={beginVerticalDrag('body')}
+        onPointerMove={onVerticalDragMove}
+        onPointerUp={onVerticalDragEnd}
+        onPointerCancel={onVerticalDragEnd}
+        className="fixed inset-0 z-0 h-full w-full cursor-ns-resize overflow-hidden select-none"
+      >
+        <video
+          ref={videoRef}
+          playsInline
+          loop={loop}
+          muted={isMuted}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onWaiting={() => setIsBuffering(true)}
+          onPlaying={() => setIsBuffering(false)}
+          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          onLoadedMetadata={(e) => {
+            const dur = e.currentTarget.duration
+            setDuration(Number.isFinite(dur) ? dur : 0)
+            setIsBuffering(false)
+          }}
+          onError={() => {
+            if (sourceKind !== 'demo') {
+              setIsBuffering(false)
+              setErrorMessage('视频无法加载，请检查格式、网络或跨域权限。')
+            }
+          }}
+          className={`h-full w-full origin-center select-none will-change-transform ${
+            keepAspect ? 'object-cover' : 'object-fill'
+          }`}
+        />
+        {/* Subtle top/bottom edge scrims so floating glass chrome stays crisp over bright scenes */}
         <div
-          className={`animate-float-slow absolute -top-24 -left-24 h-[460px] w-[460px] rounded-full blur-[110px] ${
-            isDark ? 'bg-sky-400/22' : 'bg-sky-300/60'
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-x-0 top-0 h-28 bg-gradient-to-b ${
+            isDark ? 'from-black/38 to-transparent' : 'from-white/30 to-transparent'
           }`}
         />
         <div
-          className={`animate-float-slower absolute top-1/4 -right-32 h-[520px] w-[520px] rounded-full blur-[120px] ${
-            isDark ? 'bg-cyan-300/18' : 'bg-teal-200/55'
-          }`}
-        />
-        <div
-          className={`animate-float-slow absolute -bottom-32 left-1/3 h-[440px] w-[440px] rounded-full blur-[115px] ${
-            isDark ? 'bg-blue-500/20' : 'bg-indigo-200/55'
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-x-0 bottom-0 h-44 bg-gradient-to-t ${
+            isDark ? 'from-black/48 to-transparent' : 'from-white/36 to-transparent'
           }`}
         />
       </div>
@@ -738,20 +769,46 @@ export default function App() {
             <Sparkles className={`size-5 ${isDark ? 'text-sky-200' : 'text-sky-600'}`} />
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold tracking-tight sm:text-lg">
+            <h1 className="truncate text-base font-semibold tracking-tight drop-shadow-sm sm:text-lg">
               LumenGlass
             </h1>
             <p
               className={`truncate text-xs ${
-                isDark ? 'text-white/60' : 'text-slate-600'
+                isDark ? 'text-white/75' : 'text-slate-700'
               }`}
             >
               {sourceLabel}
             </p>
           </div>
+          {/* Live Scale Telemetry Pill */}
+          <div className="hidden items-center gap-1.5 rounded-full border border-white/25 bg-black/28 px-3 py-1 text-xs font-medium text-white shadow-sm backdrop-blur-xl md:flex">
+            <MoveVertical className="size-3.5 text-sky-300" />
+            <span className="min-w-[2.6rem] text-right font-mono tabular-nums text-white">
+              {liveScaleY.toFixed(2)}
+            </span>
+            <span className="text-white/75">×</span>
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <GlassButtonGroup
+            aria-label="画面快捷操作"
+            size="sm"
+            material="clear"
+            tint={isDark ? 0.2 : 0.65}
+          >
+            {sourceKind !== 'demo' && (
+              <>
+                <GlassButtonGroupItem onClick={loadDemoStream}>
+                  返回演示流
+                </GlassButtonGroupItem>
+                <GlassButtonGroupSeparator />
+              </>
+            )}
+            <GlassButtonGroupItem onClick={resetScale} title="重置缩放 (R)">
+              重置
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
           <GlassButton
             size="sm"
             tint={isDark ? 0.18 : 0.6}
@@ -792,158 +849,33 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Stage */}
-      <main className="relative z-20 mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center gap-4 px-4 py-2 sm:px-6">
-        {/* Dynamic Vertically Scalable Liquid Glass Video Frame */}
-        <div
-          ref={stageRef}
-          onWheel={onStageWheel}
-          style={{
-            borderRadius: `${frameRadius}px`,
-            height: '45svh',
-            ...glassStyle,
-          }}
-          className={`glass-specular group relative flex w-full items-center justify-center overflow-hidden border transition-[box-shadow,border-color] duration-300 ${
-            isDark
-              ? 'border-white/25 bg-white/[0.06] shadow-[0_28px_80px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.34)]'
-              : 'border-white/85 bg-white/35 shadow-[0_24px_70px_rgba(15,40,80,0.16),inset_0_1px_0_rgba(255,255,255,0.95)]'
-          }`}
-        >
-          {/* Video surface with body vertical drag gesture */}
-          <video
-            ref={videoRef}
-            playsInline
-            loop={loop}
-            muted={isMuted}
-            onPointerDown={beginVerticalDrag('body')}
-            onPointerMove={onVerticalDragMove}
-            onPointerUp={onVerticalDragEnd}
-            onPointerCancel={onVerticalDragEnd}
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
-            onWaiting={() => setIsBuffering(true)}
-            onPlaying={() => setIsBuffering(false)}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            onLoadedMetadata={(e) => {
-              const dur = e.currentTarget.duration
-              setDuration(Number.isFinite(dur) ? dur : 0)
-              setIsBuffering(false)
-            }}
-            onError={() => {
-              if (sourceKind !== 'demo') {
-                setIsBuffering(false)
-                setErrorMessage('视频无法加载，请检查格式、网络或跨域权限。')
-              }
-            }}
-            className={`h-full w-full origin-center cursor-ns-resize select-none will-change-transform ${
-              keepAspect ? 'object-cover' : 'object-fill'
-            }`}
-          />
-
-          {/* Top Edge Glass Resize Handle */}
-          <div
-            role="slider"
-            aria-label="向上拖拽放大视频高度"
-            aria-valuemin={MIN_SCALE}
-            aria-valuemax={MAX_SCALE}
-            aria-valuenow={liveScaleY}
-            tabIndex={0}
-            onPointerDown={beginVerticalDrag('top')}
-            onPointerMove={onVerticalDragMove}
-            onPointerUp={onVerticalDragEnd}
-            onPointerCancel={onVerticalDragEnd}
-            className="absolute inset-x-0 top-0 z-20 flex h-8 cursor-ns-resize items-start justify-center pt-2 opacity-60 transition-opacity hover:opacity-100"
-          >
-            <div className="h-1.5 w-14 rounded-full bg-white/75 shadow-[0_1px_6px_rgba(0,0,0,0.28)] backdrop-blur-md transition-all group-hover:w-20" />
+      {/* Open Center Area so Fullscreen Video Background is Completely Unobstructed */}
+      <div className="pointer-events-none relative z-10 flex flex-1 items-center justify-center px-4">
+        {isBuffering && (
+          <div className="flex items-center justify-center rounded-full border border-white/25 bg-black/28 p-4 backdrop-blur-xl">
+            <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/30 border-t-white" />
           </div>
-
-          {/* Bottom Edge Glass Resize Handle */}
-          <div
-            role="slider"
-            aria-label="向下拖拽放大视频高度"
-            aria-valuemin={MIN_SCALE}
-            aria-valuemax={MAX_SCALE}
-            aria-valuenow={liveScaleY}
-            tabIndex={0}
-            onPointerDown={beginVerticalDrag('bottom')}
-            onPointerMove={onVerticalDragMove}
-            onPointerUp={onVerticalDragEnd}
-            onPointerCancel={onVerticalDragEnd}
-            className="absolute inset-x-0 bottom-0 z-20 flex h-8 cursor-ns-resize items-end justify-center pb-2 opacity-60 transition-opacity hover:opacity-100"
-          >
-            <div className="h-1.5 w-14 rounded-full bg-white/75 shadow-[0_1px_6px_rgba(0,0,0,0.28)] backdrop-blur-md transition-all group-hover:w-20" />
+        )}
+        {errorMessage && (
+          <div className="pointer-events-auto max-w-md rounded-2xl border border-rose-300/35 bg-rose-950/70 px-4 py-3 text-center text-xs text-rose-100 backdrop-blur-xl">
+            {errorMessage}
           </div>
-
-          {/* Live Scale Telemetry Overlay Pill */}
-          <div className="pointer-events-none absolute top-4 left-4 z-20 flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-full border border-white/25 bg-black/32 px-3 py-1 text-xs font-medium text-white shadow-sm backdrop-blur-xl">
-              <MoveVertical className="size-3.5 text-sky-300" />
-              <span className="min-w-[2.6rem] text-right font-mono tabular-nums text-white">
-                {liveScaleY.toFixed(2)}
-              </span>
-              <span className="text-white/75">×</span>
-            </div>
-            <div className="hidden rounded-full border border-white/20 bg-black/24 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-xl sm:flex sm:items-center sm:gap-1.5">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isPlaying && scaleMode !== 'manual' ? 'animate-pulse bg-sky-300' : 'bg-white/50'
-                }`}
-              />
-              {scaleMode === 'manual' && '自由拖拽'}
-              {scaleMode === 'breath' && '呼吸律动'}
-              {scaleMode === 'pulse' && (audioReactiveReady ? '音频驱动' : '脉冲律动')}
-            </div>
+        )}
+        {statusMessage && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-white/25 bg-black/45 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl">
+            {statusMessage}
           </div>
+        )}
+      </div>
 
-          {/* Quick Reset & Demo Switcher Pill */}
-          <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5">
-            <GlassButtonGroup
-              aria-label="画面快捷操作"
-              size="sm"
-              material="clear"
-              tint={0.32}
-            >
-              {sourceKind !== 'demo' && (
-                <>
-                  <GlassButtonGroupItem onClick={loadDemoStream}>
-                    返回演示流
-                  </GlassButtonGroupItem>
-                  <GlassButtonGroupSeparator />
-                </>
-              )}
-              <GlassButtonGroupItem onClick={resetScale} title="重置缩放 (R)">
-                重置
-              </GlassButtonGroupItem>
-            </GlassButtonGroup>
-          </div>
-
-          {/* Buffering Indicator */}
-          {isBuffering && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/15 backdrop-blur-[2px]">
-              <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-            </div>
-          )}
-
-          {/* Error Banner */}
-          {errorMessage && (
-            <div className="absolute inset-x-6 bottom-12 z-30 mx-auto max-w-md rounded-2xl border border-rose-300/35 bg-rose-950/65 px-4 py-3 text-center text-xs text-rose-100 backdrop-blur-xl">
-              {errorMessage}
-            </div>
-          )}
-
-          {/* Subtle status toast inside stage */}
-          {statusMessage && (
-            <div className="pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/25 bg-black/42 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl">
-              {statusMessage}
-            </div>
-          )}
-        </div>
-
+      {/* Bottom Floating Glass Controls Stack */}
+      <main className="relative z-20 mx-auto flex w-full max-w-6xl flex-col items-center gap-3 px-4 pb-2 sm:px-6">
         {/* Floating Translucent Transport Dock */}
         <GlassCard
           blur={Math.min(20, Math.round(glassBlur * 0.45))}
           tint={isDark ? 0.34 : 0.78}
-          className="relative z-20 w-full rounded-[22px] px-4 py-2.5 sm:px-5"
+          style={{ borderRadius: `${frameRadius}px` }}
+          className="relative z-20 w-full px-4 py-2.5 sm:px-5"
         >
           {/* Progress Bar */}
           <div className="mb-2.5 flex items-center gap-3">
@@ -1095,7 +1027,8 @@ export default function App() {
           <GlassCard
             blur={Math.min(18, Math.round(glassBlur * 0.4))}
             tint={isDark ? 0.3 : 0.78}
-            className="relative z-10 w-full rounded-[22px] p-4"
+            style={{ borderRadius: `${frameRadius}px` }}
+            className="relative z-10 w-full p-4"
           >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <RangeSlider
@@ -1150,7 +1083,7 @@ export default function App() {
                 restFrost={0.92}
               />
               <RangeSlider
-                label="画面圆角柔度 (px)"
+                label="玻璃圆角柔度 (px)"
                 value={frameRadius}
                 onChange={setFrameRadius}
                 min={8}
