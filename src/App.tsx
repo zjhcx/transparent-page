@@ -46,6 +46,7 @@ import { createAuroraDemoStream, type DemoStreamHandle } from '@/lib/demo-stream
 import { clamp, formatTime, isHlsUrl } from '@/lib/format'
 
 type ScaleMode = 'manual' | 'breath' | 'pulse'
+type ScaleOrigin = 'top' | 'center' | 'bottom'
 type SourceKind = 'demo' | 'file' | 'url'
 type ThemeMode = 'dark' | 'light'
 
@@ -58,6 +59,18 @@ const SCALE_MODE_OPTIONS = [
   { value: 'breath' as const, label: '呼吸律动', icon: <Waves className="size-3.5" /> },
   { value: 'pulse' as const, label: '音画脉冲', icon: <Activity className="size-3.5" /> },
 ]
+
+const SCALE_ORIGIN_OPTIONS = [
+  { value: 'top' as const, label: '顶部' },
+  { value: 'center' as const, label: '中间' },
+  { value: 'bottom' as const, label: '底部' },
+]
+
+const ORIGIN_CLASS_MAP: Record<ScaleOrigin, string> = {
+  top: 'origin-top',
+  center: 'origin-center',
+  bottom: 'origin-bottom',
+}
 
 const SAMPLE_STREAMS = [
   {
@@ -129,6 +142,7 @@ export default function App() {
 
   // Dynamic Vertical Scaling state
   const [scaleMode, setScaleMode] = useState<ScaleMode>('breath')
+  const [scaleOrigin, setScaleOrigin] = useState<ScaleOrigin>('center')
   const [baseScaleY, setBaseScaleY] = useState(1)
   const [liveScaleY, setLiveScaleY] = useState(1)
   const [breathAmp, setBreathAmp] = useState(0.06)
@@ -545,7 +559,8 @@ export default function App() {
     setBaseScaleY(1)
     setBreathAmp(0.06)
     setBreathPeriod(5)
-    toast('已重置纵向缩放至 1.00×（周期 5s）')
+    setScaleOrigin('center')
+    toast('已重置纵向缩放至 1.00×（中心 / 周期 5s）')
   }, [toast])
 
   // Listen to fullscreen & PiP changes
@@ -736,7 +751,7 @@ export default function App() {
               setErrorMessage('视频无法加载，请检查格式、网络或跨域权限。')
             }
           }}
-          className={`h-full w-full origin-center select-none will-change-transform ${
+          className={`h-full w-full select-none will-change-transform ${ORIGIN_CLASS_MAP[scaleOrigin]} ${
             keepAspect ? 'object-cover' : 'object-fill'
           }`}
         />
@@ -1071,7 +1086,7 @@ export default function App() {
               />
             </div>
 
-            <div className="mt-4 grid grid-cols-1 items-center gap-4 md:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 items-center gap-4 md:grid-cols-2">
               <RangeSlider
                 label="玻璃实时模糊 (px)"
                 value={glassBlur}
@@ -1096,7 +1111,27 @@ export default function App() {
                 color="#60a5fa"
                 restFrost={0.92}
               />
-              <div className="flex flex-wrap items-center justify-start gap-6 md:justify-end">
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-white/12 pt-4">
+              <div className="flex items-center gap-3">
+                <span
+                  className={`text-[13px] font-medium ${
+                    isDark ? 'text-white' : 'text-neutral-900'
+                  }`}
+                >
+                  缩放中心
+                </span>
+                <GlassTabs<ScaleOrigin>
+                  aria-label="缩放中心"
+                  size="sm"
+                  value={scaleOrigin}
+                  onValueChange={setScaleOrigin}
+                  options={SCALE_ORIGIN_OPTIONS}
+                  highlightClassName={isDark ? 'bg-white/24' : 'bg-white shadow-sm'}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-6">
                 <Switch
                   label="等比联动宽度"
                   description="关闭时仅上下缩放，宽度不变"
