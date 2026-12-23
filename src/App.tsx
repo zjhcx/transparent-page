@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent,
 } from 'react'
-import Hls from 'hls.js'
+import type Hls from 'hls.js'
 import {
   Activity,
   Link2,
@@ -114,6 +114,11 @@ export default function App() {
     edge: 'body' | 'top' | 'bottom'
   } | null>(null)
   const uiThrottleRef = useRef(0)
+  const scaleReadoutRef = useRef<HTMLSpanElement>(null)
+  const lastScaleTextRef = useRef('1.00')
+  const lastTransformRef = useRef('')
+  const loadTokenRef = useRef(0)
+  const wakeScaleLoopRef = useRef<(() => void) | null>(null)
 
   // Theme & UI state
   const [theme, setTheme] = useState<ThemeMode>('dark')
@@ -144,7 +149,6 @@ export default function App() {
   const [scaleMode, setScaleMode] = useState<ScaleMode>('breath')
   const [scaleOrigin, setScaleOrigin] = useState<ScaleOrigin>('center')
   const [baseScaleY, setBaseScaleY] = useState(1)
-  const [liveScaleY, setLiveScaleY] = useState(1)
   const [breathAmp, setBreathAmp] = useState(0.06)
   const [breathPeriod, setBreathPeriod] = useState(5)
   const [keepAspect, setKeepAspect] = useState(false)
@@ -176,6 +180,7 @@ export default function App() {
 
   // Clean up previous video source resources
   const teardownSource = useCallback(() => {
+    loadTokenRef.current += 1
     if (hlsRef.current) {
       hlsRef.current.destroy()
       hlsRef.current = null
@@ -292,30 +297,60 @@ export default function App() {
       // will still load cleanly if we don't block them.
       video.crossOrigin = 'anonymous'
 
-      if (isHlsUrl(url) && Hls.isSupported()) {
-        const hls = new Hls({ enableWorker: true })
-        hlsRef.current = hls
-        hls.loadSource(url)
-        hls.attachMedia(video)
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (isHlsUrl(url)) {
+        const token = loadTokenRef.current
+        const playDirectFallback = () => {
+          video.src = url
+          video.playbackRate = playbackRate
+          video.volume = volume
+          video.muted = isMuted
           video
             .play()
             .then(() => {
               setIsPlaying(true)
               setIsBuffering(false)
-              toast('HLS 流已加载并开始播放')
+              toast('远程视频已开始播放')
             })
             .catch(() => {
               setIsPlaying(false)
               setIsBuffering(false)
             })
-        })
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) {
-            setIsBuffering(false)
-            setErrorMessage('HLS 流加载失败，请确认地址可访问且允许跨域播放。')
-          }
-        })
+        }
+        import('hls.js')
+          .then(({ default: HlsCtor }) => {
+            if (loadTokenRef.current !== token) return
+            if (HlsCtor.isSupported()) {
+              const hls = new HlsCtor({ enableWorker: true })
+              hlsRef.current = hls
+              hls.loadSource(url)
+              hls.attachMedia(video)
+              hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+                video
+                  .play()
+                  .then(() => {
+                    setIsPlaying(true)
+                    setIsBuffering(false)
+                    toast('HLS 流已加载并开始播放')
+                  })
+                  .catch(() => {
+                    setIsPlaying(false)
+                    setIsBuffering(false)
+                  })
+              })
+              hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+                if (data.fatal) {
+                  setIsBuffering(false)
+                  setErrorMessage('HLS 流加载失败，请确认地址可访问且允许跨域播放。')
+                }
+              })
+            } else {
+              playDirectFallback()
+            }
+          })
+          .catch(() => {
+            if (loadTokenRef.current !== token) return
+            playDirectFallback()
+          })
       } else {
         video.src = url
         video.playbackRate = playbackRate
@@ -384,15 +419,30 @@ export default function App() {
   useEffect(() => {
     let rafId = 0
     let lastTime = performance.now()
+    let active = true
+
+    const writeReadout = (s: number) => {
+      const text = s.toFixed(2)
+      if (text !== lastScaleTextRef.current) {
+        lastScaleTextRef.current = text
+        if (scaleReadoutRef.current) {
+          scaleReadoutRef.current.textContent = text
+        }
+      }
+    }
 
     const tick = (now: number) => {
+      rafId = 0
+      if (!active) return
+
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
       lastTime = now
 
+      const isDragging = Boolean(dragStateRef.current?.active)
       let targetScale = baseScaleY
       const period = Math.max(0.5, breathPeriod)
 
-      if (!dragStateRef.current?.active && isPlaying) {
+      if (!isDragging && isPlaying) {
         if (scaleMode === 'breath') {
           // Pure trigonometric cosine easing: (1 - cos(θ)) / 2
           // Velocity d/dθ = sin(θ) / 2 approaches 0 at both start/trough and peak.
@@ -418,7 +468,7 @@ export default function App() {
       }
 
       // Critically damped smoothing so transitions and pause/resume stay silky
-      if (scaleMode === 'breath' && isPlaying && !dragStateRef.current?.active) {
+      if (scaleMode === 'breath' && isPlaying && !isDragging) {
         // Follow the analytical cosine curve smoothly with zero phase lag
         const alpha = 1 - Math.exp(-dt * 12)
         animScaleRef.current = clamp(
@@ -428,38 +478,62 @@ export default function App() {
         )
         animVelRef.current = 0
       } else {
-        const stiffness = dragStateRef.current?.active ? 190 : scaleMode === 'pulse' ? 110 : 65
-        const damping = dragStateRef.current?.active ? 24 : scaleMode === 'pulse' ? 18 : 14
+        const stiffness = isDragging ? 190 : scaleMode === 'pulse' ? 110 : 65
+        const damping = isDragging ? 24 : scaleMode === 'pulse' ? 18 : 14
         const force = (targetScale - animScaleRef.current) * stiffness
         animVelRef.current += force * dt
         animVelRef.current *= Math.exp(-damping * dt)
         animScaleRef.current = clamp(animScaleRef.current + animVelRef.current * dt, MIN_SCALE, MAX_SCALE)
       }
 
-      const s = animScaleRef.current
+      let s = animScaleRef.current
+      const settled =
+        !isDragging &&
+        (!isPlaying || scaleMode === 'manual') &&
+        Math.abs(targetScale - s) < 0.0005 &&
+        Math.abs(animVelRef.current) < 0.0005
+
+      if (settled) {
+        s = animScaleRef.current = targetScale
+        animVelRef.current = 0
+      }
 
       // Directly stretch the video vertically via GPU-composited transform (scaleY)
       // Keeps the glass stage height steady (no dock jitter) and strictly locks video width.
       const videoEl = videoRef.current
       if (videoEl) {
-        if (keepAspect) {
-          videoEl.style.transform = `scale(${s})`
-        } else {
-          videoEl.style.transform = `scaleY(${s})`
+        const transform = keepAspect ? `scale(${s})` : `scaleY(${s})`
+        if (transform !== lastTransformRef.current) {
+          lastTransformRef.current = transform
+          videoEl.style.transform = transform
         }
       }
 
-      // Throttle React numeric readout updates for efficiency
-      if (now - uiThrottleRef.current > 70) {
+      // Throttle direct DOM numeric readout updates without re-rendering React
+      if (settled || now - uiThrottleRef.current > 70) {
         uiThrottleRef.current = now
-        setLiveScaleY(Number(s.toFixed(2)))
+        writeReadout(s)
       }
 
-      rafId = requestAnimationFrame(tick)
+      if (!settled) {
+        rafId = requestAnimationFrame(tick)
+      }
     }
 
-    rafId = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(rafId)
+    const wake = () => {
+      if (active && rafId === 0) {
+        lastTime = performance.now()
+        rafId = requestAnimationFrame(tick)
+      }
+    }
+
+    wakeScaleLoopRef.current = wake
+    wake()
+    return () => {
+      active = false
+      wakeScaleLoopRef.current = null
+      if (rafId) cancelAnimationFrame(rafId)
+    }
   }, [audioReactiveReady, baseScaleY, breathAmp, breathPeriod, isMuted, isPlaying, keepAspect, scaleMode])
 
   // Playback actions
@@ -625,6 +699,7 @@ export default function App() {
         moved: false,
         edge,
       }
+      wakeScaleLoopRef.current?.()
     },
     [baseScaleY],
   )
@@ -694,6 +769,14 @@ export default function App() {
     [glassBlur, theme],
   )
 
+  const glassFrameStyle = useMemo(
+    () => ({
+      ...glassStyle,
+      borderRadius: `${frameRadius}px`,
+    }),
+    [glassStyle, frameRadius],
+  )
+
   const progressPct = duration > 0 ? clamp((currentTime / duration) * 100, 0, 100) : 0
   const isDark = theme === 'dark'
 
@@ -739,7 +822,11 @@ export default function App() {
           onPause={() => setIsPlaying(false)}
           onWaiting={() => setIsBuffering(true)}
           onPlaying={() => setIsBuffering(false)}
-          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          onTimeUpdate={(e) => {
+            if (sourceKind !== 'demo') {
+              setCurrentTime(e.currentTarget.currentTime)
+            }
+          }}
           onLoadedMetadata={(e) => {
             const dur = e.currentTarget.duration
             setDuration(Number.isFinite(dur) ? dur : 0)
@@ -798,8 +885,11 @@ export default function App() {
           {/* Live Scale Telemetry Pill */}
           <div className="hidden items-center gap-1.5 rounded-full border border-white/25 bg-black/28 px-3 py-1 text-xs font-medium text-white shadow-sm backdrop-blur-xl md:flex">
             <MoveVertical className="size-3.5 text-sky-300" />
-            <span className="min-w-[2.6rem] text-right font-mono tabular-nums text-white">
-              {liveScaleY.toFixed(2)}
+            <span
+              ref={scaleReadoutRef}
+              className="min-w-[2.6rem] text-right font-mono tabular-nums text-white"
+            >
+              1.00
             </span>
             <span className="text-white/75">×</span>
           </div>
@@ -890,7 +980,7 @@ export default function App() {
           live
           blur={glassBlur}
           tint={isDark ? 0.22 : 0.52}
-          style={{ ...glassStyle, borderRadius: `${frameRadius}px` }}
+          style={glassFrameStyle}
           className="relative z-20 w-full px-4 py-2.5 sm:px-5"
         >
           {/* Progress Bar */}
@@ -1044,7 +1134,7 @@ export default function App() {
             live
             blur={glassBlur}
             tint={isDark ? 0.2 : 0.48}
-            style={{ ...glassStyle, borderRadius: `${frameRadius}px` }}
+            style={glassFrameStyle}
             className="relative z-10 w-full p-4"
           >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
